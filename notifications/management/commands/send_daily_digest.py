@@ -45,6 +45,10 @@ class Command(BaseCommand):
             except NotFound:
                 self.stdout.write("Empty digest. Skipping")
                 continue
+            except Exception as ex:
+                log.exception("Failed to generate digest for %s", user.slug)
+                self.stdout.write(f"Generating digest for {user.slug} failed: {ex}")
+                continue
 
             self.stdout.write(f"Sending message to {user.slug}...")
 
