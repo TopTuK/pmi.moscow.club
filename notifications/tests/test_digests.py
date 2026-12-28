@@ -1,9 +1,10 @@
 from datetime import datetime, timedelta
 
+from django.core.cache import cache
 from django.test import TestCase, override_settings
 
 from misc.models import ProTip
-from notifications.digests import generate_weekly_digest
+from notifications.digests import generate_daily_digest, generate_weekly_digest
 from posts.models.post import Post
 from users.models.user import User
 
@@ -85,3 +86,60 @@ class WeeklyDigestRenderingTest(TestCase):
         self.assertIn("Long Post", html)
         self.assertIn("…", html)
         self.assertNotIn("A" * 500, html)
+
+
+@override_settings(APP_HOST="https://test.club", DEBUG=False)
+class DailyDigestOldPostTest(TestCase):
+
+    def setUp(self):
+        cache.clear()
+        self.user = User.objects.create(
+            slug="daily_digest_user",
+            email="daily_digest@test.com",
+            full_name="Daily User",
+            membership_started_at=datetime.utcnow() - timedelta(days=5),
+            membership_expires_at=datetime.utcnow() + timedelta(days=365),
+            moderation_status=User.MODERATION_STATUS_APPROVED,
+        )
+
+    def _create_post(self, **kwargs):
+        defaults = dict(
+            author=self.user,
+            visibility=Post.VISIBILITY_EVERYWHERE,
+            moderation_status=Post.MODERATION_APPROVED,
+            published_at=datetime.utcnow() - timedelta(hours=1),
+            type=Post.TYPE_POST,
+            text="Some post",
+        )
+        defaults.update(kwargs)
+        return Post.objects.create(**defaults)
+
+    def test_digest_renders_without_year_ago_post(self):
+        self._create_post(
+            slug="recent_daily_post",
+            title="Recent Daily Post",
+            upvotes=5,
+        )
+
+        html = generate_daily_digest(self.user)
+
+        self.assertIn("Recent Daily Post", html)
+        self.assertNotIn("Топ пост год назад", html)
+
+    def test_digest_skips_low_upvote_year_ago_post(self):
+        self._create_post(
+            slug="recent_daily_post",
+            title="Recent Daily Post",
+            upvotes=5,
+        )
+        self._create_post(
+            slug="weak_old_post",
+            title="Weak Old Post",
+            published_at=datetime.utcnow() - timedelta(days=364, hours=12),
+            upvotes=10,
+        )
+
+        html = generate_daily_digest(self.user)
+
+        self.assertIn("Recent Daily Post", html)
+        self.assertNotIn("Топ пост год назад", html)
